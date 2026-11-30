@@ -134,14 +134,16 @@ for Tur in (WS, TCP):
     if sok: sok.kapat()
     sok = None
 if sok is None:
-    log("HATA: sunucuya hicbir yoldan baglanilamadi"); sys.exit(1)
+    # Ucretsiz sunucu anlik olarak ulasilamaz olabiliyor: hata maili yagmasin, 10 dk sonraki tur tekrar dener.
+    log("UYARI: sunucuya su an ulasilamadi, 10 dakika sonraki turda tekrar denenecek."); sys.exit(0)
 konu = lambda k: KOD + "/" + k
-sok.gonder(paket(0x82, struct.pack("!H", 1) + s(konu("sayaclar")) + b"\x00" + s(konu("cevap")) + b"\x00"))
+sok.gonder(paket(0x82, struct.pack("!H", 1) + s(KOD + "/#") + b"\x00"))
 def yayinla(k, veri, kalici=False):
     sok.gonder(paket(0x30 | (1 if kalici else 0), s(konu(k)) + veri))
 
 # Mesajlari topla
 sayaclar, coil = None, None
+gorulen = set()   # teshis: bu koda ait sunucuda gorulen kalici kayitlar
 def mesajlari_al(sure, dur=lambda: False):
     global sayaclar, coil
     son = time.time() + sure
@@ -150,13 +152,17 @@ def mesajlari_al(sure, dur=lambda: False):
         if tip is None: break
         if tip >> 4 != 3: continue
         tl = struct.unpack("!H", g[:2])[0]; k = g[2:2 + tl].decode(); veri = g[2 + tl + (2 if tip & 6 else 0):]
+        if k.startswith(KOD + "/"): gorulen.add(k[len(KOD) + 1:])
         if k == konu("sayaclar"):
             try: sayaclar = json.loads(veri.decode() or "{}")
             except Exception: sayaclar = {}
         elif k == konu("cevap") and len(veri) >= 7 and veri[1] == 1:
             coil = [bool((veri[3 + (i >> 3)] >> (i & 7)) & 1) for i in range(N)]
 
-mesajlari_al(4, lambda: sayaclar is not None)
+mesajlari_al(4, lambda: sayaclar is not None and len(gorulen) >= 3)
+log("Teshis - bu koda ait sunucudaki kayitlar:", ", ".join(sorted(gorulen)) or "HIC YOK (gizli kod yanlis olabilir!)")
+if sayaclar is not None:
+    log("Teshis - sunucudaki sayaclar:", ", ".join(f"CH{int(k)+1}" for k in sayaclar) or "(bos)")
 simdi = time.time() * 1000
 aktif = {int(k): float(v) for k, v in (sayaclar or {}).items() if float(v) > simdi + 5000 and 0 <= int(k) < N}
 if not aktif:
