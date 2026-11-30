@@ -139,7 +139,7 @@
     <button class="yesilBtn" id="kaydetBtn">Kaydet ve bağlan</button>
     <div id="log"></div>
   </details>
-  <div class="surum">Sürüm 6.4 · 27.11.2026</div>
+  <div class="surum">Sürüm 6.5 · 30.11.2026</div>
 </section>
 
 <div id="kurulum"><div class="kutu">
@@ -250,7 +250,8 @@ const KOMUT = {
 };
 
 // ---------- Baglanti durumu ----------
-function kartYok(){ return bagli && Date.now() - baglanmaAni > 10000 && Date.now() - sonCevap > 12000; }
+let donusAni = 0;   // panel one geldigi an: arka planda yoklamalar yavaslar, donunce kisa bir sure "cevrimdisi" denmesin
+function kartYok(){ return bagli && Date.now() - baglanmaAni > 10000 && Date.now() - sonCevap > 12000 && Date.now() - donusAni > 4000; }
 function durumYaz(){
   const d = $("durum"); let renk, yazi, pasif = false;
   if(!ayar.kod){ renk = "#f39c12"; yazi = "Gizli kod girilmedi"; pasif = true; }
@@ -610,13 +611,19 @@ function baglan(){
 }
 setInterval(() => { if(bagli) gonder(KOMUT.oku(), true); }, 5000);   // durumu duzenli tazele
 // iPhone kilitlenip acilinca baglanti sessizce kopar: ekrana donunce yeniden baglan
-// Kisa sureli pencere degisiminde baglantiyi yenileme; uzun sure gizli kaldiysa (telefon kilidi vb.) yenile.
-let gizlenmeAni = 0;
+// Panel one gelince baglantiyi korlemesine KOPARMA: once karta "orada misin?" diye sor.
+// Kart 3 sn icinde cevap verirse baglanti saglamdir, hicbir sey yapma (aninda kullanilir).
+// Cevap gelmezse (or. iPhone kilidinden sonra baglanti olmus) ancak o zaman yeniden baglan.
 document.addEventListener("visibilitychange", () => {
-  if(document.hidden){ gizlenmeAni = Date.now(); return; }
-  if(!ayar.kod) return;
-  if(!bagli || Date.now() - gizlenmeAni > 20000) yenidenBaglan();
-  else gonder(KOMUT.oku(), true);
+  if(document.hidden || !ayar.kod) return;
+  if(!bagli){ yenidenBaglan(); return; }
+  donusAni = Date.now();
+  const once = sonCevap;
+  gonder(KOMUT.oku(), true);
+  setTimeout(() => {
+    if(!document.hidden && bagli && sonCevap === once){ sonYeniden = 0; yenidenBaglan(); }
+  }, 3000);
+  durumYaz();
 });
 window.addEventListener("pageshow", e => { if(e.persisted && ayar.kod) yenidenBaglan(); });
 window.addEventListener("online", () => { if(ayar.kod) yenidenBaglan(); });
