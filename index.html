@@ -134,12 +134,14 @@
     <summary>Bağlantı (yönetici)</summary>
     <div style="margin-top:8px">Kartın gizli kodu</div>
     <input id="aKod" type="password" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div>Sunucu anahtarı (flespi token)</div>
+    <input id="aAnahtar" type="password" autocapitalize="off" autocorrect="off" spellcheck="false">
     <div>Sunucu</div>
     <input id="aSunucu" autocapitalize="off" autocorrect="off" spellcheck="false">
     <button class="yesilBtn" id="kaydetBtn">Kaydet ve bağlan</button>
     <div id="log"></div>
   </details>
-  <div class="surum">Sürüm 6.5 · 30.11.2026</div>
+  <div class="surum">Sürüm 7.0 · 30.11.2026</div>
 </section>
 
 <div id="kurulum"><div class="kutu">
@@ -147,8 +149,9 @@
   <div style="text-align:center;font-weight:600;font-size:17px">KONTROL PANELİ</div>
   <div class="not" style="text-align:center;margin-top:4px">Bu telefonda bir kere giriş yapın, bir daha sorulmaz.</div>
   <div id="gKodSatir"><label>Kartın gizli kodu</label><input id="gKod" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
-  <label>Kullanıcı adı</label><input id="gAd" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username">
-  <label>Şifre</label><input id="gSifre" type="password" autocomplete="current-password">
+  <div id="gAnahtarSatir"><label>Sunucu anahtarı</label><input id="gAnahtar" type="password" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+  <div id="gHesapSatir"><label>Kullanıcı adı</label><input id="gAd" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username">
+  <label>Şifre</label><input id="gSifre" type="password" autocomplete="current-password"></div>
   <button class="yesilBtn" id="gBtn" style="width:100%">Giriş yap</button>
   <div id="gMesaj" class="not" style="text-align:center;margin-top:10px;min-height:16px"></div>
 </div></div>
@@ -178,7 +181,7 @@ safe-buffer/index.js:
 </script>
 <script>
 // ===================== VARSAYILAN AYARLAR =====================
-const VARSAYILAN = { sunucu: "wss://broker.hivemq.com:8884/mqtt", kod: "" };  // gizli kod sayfada DURMAZ
+const VARSAYILAN = { sunucu: "wss://mqtt.flespi.io:443", kod: "", anahtar: "" };  // gizli kod ve anahtar sayfada DURMAZ
 const N = 30;
 const KART_MAX_SN = 3270;                         // kartin kendi zamanlayicisi ~54 dk
 const HIZLI = [[900,"15 dk"],[1800,"30 dk"],[3600,"1 sa"],[7200,"2 sa"]];
@@ -190,6 +193,17 @@ const depo = {
   yaz(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
 };
 let ayar = Object.assign({}, VARSAYILAN, depo.al("rk_ayar", {}));
+if(/hivemq/i.test(ayar.sunucu)) ayar.sunucu = VARSAYILAN.sunucu;   // eski (herkese acik) sunucudan otomatik tasi
+// Kurulum linki: ...github.io/#k=<gizli kod>&t=<anahtar>  -> bir kere okunur, kaydedilir, adres cubugundan silinir
+(function(){
+  if(!location.hash || location.hash.length < 3) return;
+  const q = new URLSearchParams(location.hash.slice(1));
+  if(q.get("k")) ayar.kod = q.get("k").trim();
+  if(q.get("t")) ayar.anahtar = q.get("t").trim();
+  if(q.get("s")) ayar.sunucu = q.get("s").trim();
+  depo.yaz("rk_ayar", ayar);
+  try { history.replaceState(null, "", location.pathname + location.search); } catch(e){}
+})();
 const konu = k => ayar.kod + "/" + k;
 let isimler = depo.al("rk_isimler", Array.from({length:N}, (_, i) => "Kanal " + (i+1)));
 let gizli = depo.al("rk_gizli", []);              // ana sayfada gosterilmeyen kanallar
@@ -255,6 +269,7 @@ function kartYok(){ return bagli && Date.now() - baglanmaAni > 10000 && Date.now
 function durumYaz(){
   const d = $("durum"); let renk, yazi, pasif = false;
   if(!ayar.kod){ renk = "#f39c12"; yazi = "Gizli kod girilmedi"; pasif = true; }
+  else if(!ayar.anahtar){ renk = "#e74c3c"; yazi = "Sunucu anahtarı gerekli"; pasif = true; }
   else if(!navigator.onLine){ renk = "#e74c3c"; yazi = "Bu cihazda internet yok"; pasif = true; }
   else if(!bagli){ renk = Date.now() - sonYeniden < 8000 ? "#f39c12" : "#e74c3c";
                    yazi = Date.now() - sonYeniden < 8000 ? "Bağlanıyor…" : "Sunucuya ulaşılamıyor, deneniyor…"; pasif = Date.now() - sonYeniden >= 8000; }
@@ -456,7 +471,7 @@ document.querySelector("nav").addEventListener("click", e => {
   document.querySelectorAll(".sayfa").forEach(x => x.classList.toggle("akt", x.id === b.dataset.sekme));
   if(b.dataset.sekme === "gecmis") gecmisCiz();
   if(b.dataset.sekme === "isimler") isimCiz();
-  if(b.dataset.sekme === "kullanicilar"){ kulCiz(); $("aKod").value = ayar.kod; $("aSunucu").value = ayar.sunucu; }
+  if(b.dataset.sekme === "kullanicilar"){ kulCiz(); $("aKod").value = ayar.kod; $("aAnahtar").value = ayar.anahtar || ""; $("aSunucu").value = ayar.sunucu; }
   window.scrollTo(0, 0);
 });
 function saatYaz(){
@@ -469,14 +484,22 @@ function log(t){ $("log").textContent = new Date().toLocaleTimeString("tr-TR") +
 // ---------- Gizli kod / baglanti ayarlari ----------
 function girisAc(m){
   $("gKodSatir").style.display = ayar.kod ? "none" : "";
+  $("gAnahtarSatir").style.display = ayar.anahtar ? "none" : "";
+  $("gHesapSatir").style.display = oturum ? "none" : "";   // zaten giris yapmis telefon: sadece eksik baglanti bilgisi sorulur
   $("gSifre").value = ""; $("gMesaj").textContent = m || "";
   $("kurulum").classList.add("goster");
 }
 async function girisYap(){
   const m = t => $("gMesaj").textContent = t;
-  const kod = ayar.kod || $("gKod").value.trim(), ad = $("gAd").value.trim().toLowerCase(), sf = $("gSifre").value;
-  if(!kod || !ad || !sf) return m("Lütfen tüm alanları doldurun");
-  if(kod !== ayar.kod){ ayar.kod = kod; depo.yaz("rk_ayar", ayar); kullanicilar = []; kullaniciYuklendi = false; baglan(); }
+  const kod = ayar.kod || $("gKod").value.trim(), anahtar = ayar.anahtar || $("gAnahtar").value.trim();
+  const ad = $("gAd").value.trim().toLowerCase(), sf = $("gSifre").value;
+  if(oturum){   // giris yapilmis, sadece kod/anahtar eksikti
+    if(!kod || !anahtar) return m("Lütfen tüm alanları doldurun");
+    ayar.kod = kod; ayar.anahtar = anahtar; depo.yaz("rk_ayar", ayar);
+    $("kurulum").classList.remove("goster"); baglan(); return;
+  }
+  if(!kod || !anahtar || !ad || !sf) return m("Lütfen tüm alanları doldurun");
+  if(kod !== ayar.kod || anahtar !== ayar.anahtar){ ayar.kod = kod; ayar.anahtar = anahtar; depo.yaz("rk_ayar", ayar); kullanicilar = []; kullaniciYuklendi = false; baglan(); }
   else if(!bagli) yenidenBaglan();
   m("Kontrol ediliyor…");
   if(!await bekle(() => kullaniciYuklendi, 12000)) return m("Sunucuya ulaşılamadı, tekrar deneyin");
@@ -538,7 +561,7 @@ $("sifreBtn").onclick = async () => {
 };
 $("cikisBtn").onclick = () => { if(window.confirm("Bu telefondan çıkış yapılsın mı?")) cikis(); };
 $("kaydetBtn").onclick = () => {
-  ayar = { sunucu: $("aSunucu").value.trim() || VARSAYILAN.sunucu, kod: $("aKod").value.trim() };
+  ayar = { sunucu: $("aSunucu").value.trim() || VARSAYILAN.sunucu, kod: $("aKod").value.trim(), anahtar: $("aAnahtar").value.trim() };
   depo.yaz("rk_ayar", ayar);
   if(!ayar.kod) cikis(); else { bilgi("Bağlanılıyor…"); kullaniciYuklendi = false; baglan(); }
 };
@@ -556,7 +579,8 @@ function baglan(){
   durumYaz();
   istemci = mqtt.connect(ayar.sunucu, {
     clientId: "telefon-" + Math.random().toString(16).slice(2, 10),
-    reconnectPeriod: 3000, connectTimeout: 10000, keepalive: 30, clean: true
+    reconnectPeriod: 3000, connectTimeout: 10000, keepalive: 30, clean: true,
+    username: ayar.anahtar || undefined, password: ""          // flespi: anahtar = kullanici adi, sifre bos
   });
   istemci.on("connect", () => {
     bagli = true; baglanmaAni = Date.now(); durumYaz();
@@ -568,7 +592,15 @@ function baglan(){
     kuyruguGonder();
   });
   istemci.on("close", () => { bagli = false; durumYaz(); });
-  istemci.on("error", e => log("Hata: " + (e && e.message)));
+  istemci.on("error", e => {
+    log("Hata: " + (e && e.message));
+    if(e && (e.code === 4 || e.code === 5 || e.code === 134 || e.code === 135 || /username|password|authori/i.test(e.message || ""))){
+      try { istemci.end(true); } catch(x){}
+      ayar.anahtar = ""; depo.yaz("rk_ayar", ayar);
+      $("durum").innerHTML = '<span class="nokta" style="background:#e74c3c"></span>Sunucu anahtarı hatalı';
+      girisAc("Sunucu anahtarı hatalı, lütfen kontrol edip tekrar girin");
+    }
+  });
   istemci.on("message", (k, msj) => {
     if(k !== konu("cevap")){
       let v; try { v = JSON.parse(new TextDecoder().decode(msj) || "null"); } catch(e){ return; }
@@ -630,8 +662,8 @@ window.addEventListener("online", () => { if(ayar.kod) yenidenBaglan(); });
 window.addEventListener("offline", durumYaz);
 
 saatYaz(); ciz(); isimCiz(); gecmisCiz(); kulCiz();
-if(!ayar.kod || !oturum) girisAc();
-if(ayar.kod) baglan(); else durumYaz();
+if(!ayar.kod || !ayar.anahtar || !oturum) girisAc();
+if(ayar.kod && ayar.anahtar) baglan(); else durumYaz();
 </script>
 </body>
 </html>
